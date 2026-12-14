@@ -52,6 +52,9 @@ pub fn build(b: *std.Build) void {
         .source_dir = b.path("src/include"),
     });
 
+    const with_benchmark = b.option(bool, "with-benchmark", "Compile benchmark") orelse false;
+    const test_step = b.step("test", "Run library tests");
+
     const aegis_h = b.path("src/include/aegis.h");
     const aegis_c_mod = if (@hasDecl(std.Build, "addTranslateC")) c: {
         const translate_c = b.addTranslateC(.{
@@ -63,8 +66,11 @@ pub fn build(b: *std.Build) void {
         translate_c.addIncludePath(b.path("src/include"));
         break :c translate_c.createModule();
     } else c: {
-        const dep = b.dependency("translate_c", .{});
-        const translate_c = b.lazyImport(@This(), "translate_c") orelse return;
+        const dep = (if (with_benchmark)
+            b.dependency("translate_c", .{})
+        else
+            b.dependencyStep(test_step, "translate_c", .{})) orelse return;
+        const translate_c = lazyImportTranslateC() orelse return;
         const translator: translate_c.Translator = .init(b, dep, .{
             .c_source_file = aegis_h,
             .target = target,
@@ -90,22 +96,43 @@ pub fn build(b: *std.Build) void {
     });
 
     const run_main_tests = b.addRunArtifact(main_tests);
-    const test_step = b.step("test", "Run library tests");
     test_step.dependOn(&run_main_tests.step);
 
-    const bench_mod = b.createModule(.{
-        .root_source_file = b.path("src/test/benchmark.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{
-            .{ .name = "aegis", .module = aegis_c_mod },
-        },
-    });
-    bench_mod.linkLibrary(lib);
+    if (with_benchmark) {
+        const bench_mod = b.createModule(.{
+            .root_source_file = b.path("src/test/benchmark.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{
+                .{ .name = "aegis", .module = aegis_c_mod },
+            },
+        });
+        bench_mod.linkLibrary(lib);
 
-    const benchmark = b.addExecutable(.{
-        .name = "benchmark",
-        .root_module = bench_mod,
-    });
-    b.installArtifact(benchmark);
+        const benchmark = b.addExecutable(.{
+            .name = "benchmark",
+            .root_module = bench_mod,
+        });
+        b.installArtifact(benchmark);
+    }
+}
+
+// Same as b.lazyImport(@This(), "translate_c"), except that it also works when
+// this package is used as a dependency.
+// Zig 0.18's lazyImport() returns the wrong build.zig in that case:
+// https://codeberg.org/ziglang/zig/issues/37985
+fn lazyImportTranslateC() ?type {
+    const runner = @import("root");
+    const deps = runner.dependencies;
+    const own_deps = if (runner.root == @This()) deps.root_deps else for (@typeInfo(deps.packages).@"struct".decl_names) |name| {
+        const pkg = @field(deps.packages, name);
+        if (@hasDecl(pkg, "build_zig") and pkg.build_zig == @This()) break pkg.deps;
+    } else unreachable;
+    for (own_deps) |dep| {
+        if (std.mem.eql(u8, dep[0], "translate_c")) {
+            const pkg = @field(deps.packages, dep[1]);
+            return if (@hasDecl(pkg, "build_zig")) pkg.build_zig else null;
+        }
+    }
+    unreachable;
 }

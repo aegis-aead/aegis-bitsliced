@@ -111,4 +111,4 @@ A comparison against the circuits from [Jean, Baek, Kim G and Kim J](https://epr
 zig build -Drelease=true
 ```
 
-This builds a static `aegis` library along with its headers into `zig-out/`, as well as a `benchmark` executable. Add `-Dno-vector-sbox=true` to force the scalar sbox implementation on platforms with vector extensions. The test suite runs with `zig build test -Drelease=true`.
+This builds a static `aegis` library along with its headers into `zig-out/`. Add `-Dwith-benchmark=true` to also build a `benchmark` executable. Add `-Dno-vector-sbox=true` to force the scalar sbox implementation on platforms with vector extensions. The test suite runs with `zig build test -Drelease=true`.

@@ -3,3 +3,4 @@ zig-out
 *~
 *.s
 a.out
+zig-pkg

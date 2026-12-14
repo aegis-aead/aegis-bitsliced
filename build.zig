@@ -52,14 +52,28 @@ pub fn build(b: *std.Build) void {
         .source_dir = b.path("src/include"),
     });
 
-    const translate_c = b.addTranslateC(.{
-        .root_source_file = b.path("src/include/aegis.h"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    });
-    translate_c.addIncludePath(b.path("src/include"));
-    const aegis_c_mod = translate_c.createModule();
+    const aegis_h = b.path("src/include/aegis.h");
+    const aegis_c_mod = if (@hasDecl(std.Build, "addTranslateC")) c: {
+        const translate_c = b.addTranslateC(.{
+            .root_source_file = aegis_h,
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+        });
+        translate_c.addIncludePath(b.path("src/include"));
+        break :c translate_c.createModule();
+    } else c: {
+        const dep = b.dependency("translate_c", .{});
+        const translate_c = b.lazyImport(@This(), "translate_c") orelse return;
+        const translator: translate_c.Translator = .init(b, dep, .{
+            .c_source_file = aegis_h,
+            .target = target,
+            .optimize = optimize,
+            .default_init = true,
+        });
+        translator.addIncludePath(b.path("src/include"));
+        break :c translator.mod;
+    };
 
     const test_mod = b.createModule(.{
         .root_source_file = b.path("src/test/main.zig"),
